@@ -368,12 +368,38 @@ fn lands_at_package_json(name: &str) -> bool {
     rest == ["package.json"]
 }
 
+// What npm's provenance statement reads. npm turns provenance on by itself
+// when it publishes a public repository's package through trusted publishing,
+// and the registry refuses a statement without them.
+const PROVENANCE: [&str; 11] = [
+    "GITHUB_EVENT_NAME",
+    "GITHUB_REF",
+    "GITHUB_REPOSITORY",
+    "GITHUB_REPOSITORY_ID",
+    "GITHUB_REPOSITORY_OWNER_ID",
+    "GITHUB_RUN_ATTEMPT",
+    "GITHUB_RUN_ID",
+    "GITHUB_SERVER_URL",
+    "GITHUB_SHA",
+    "GITHUB_WORKFLOW_REF",
+    "RUNNER_ENVIRONMENT",
+];
+
+fn with_provenance(cmd: &mut Command, var: impl Fn(&str) -> Option<String>) {
+    for key in PROVENANCE {
+        if let Some(value) = var(key) {
+            cmd.env(key, value);
+        }
+    }
+}
+
 // Without a token npm goes through trusted publishing.
 // `--prefix` names the project directory outright: without it npm walks up
 // from the working directory and takes the .npmrc of any ancestor that holds
 // a package.json, which under /tmp anyone can plant.
 fn registry_command(p: &Publish, args: &[&str]) -> Result<Command, String> {
     let mut cmd = p.npm.private_command(&p.private.dir);
+    with_provenance(&mut cmd, crate::credentials::var);
     cmd.args(args)
         .arg("--prefix")
         .arg(&p.private.dir)
@@ -631,6 +657,25 @@ mod tests {
             registry([plain, long].concat()).unwrap()["proxy"],
             "http://b/"
         );
+    }
+
+    #[test]
+    fn npm_sees_what_its_provenance_statement_names() {
+        let mut cmd = Command::new("node");
+        cmd.env_clear();
+        with_provenance(&mut cmd, |key| {
+            (key != "GITHUB_RUN_ATTEMPT").then(|| format!("{key}-value"))
+        });
+        let envs: Vec<_> = cmd
+            .get_envs()
+            .map(|(k, v)| (k.to_string_lossy(), v.map(|v| v.to_string_lossy())))
+            .collect();
+        assert_eq!(envs.len(), PROVENANCE.len() - 1, "{envs:?}");
+        assert!(
+            envs.iter().any(|(k, v)| k == "GITHUB_REPOSITORY"
+                && v.as_deref() == Some("GITHUB_REPOSITORY-value"))
+        );
+        assert!(envs.iter().all(|(k, _)| k != "GITHUB_RUN_ATTEMPT"));
     }
 
     #[test]

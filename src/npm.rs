@@ -391,6 +391,21 @@ fn with_provenance(cmd: &mut Command, var: impl Fn(&str) -> Option<String>) {
             cmd.env(key, value);
         }
     }
+    if let Some(value) = provenance(&var) {
+        cmd.env("NPM_CONFIG_PROVENANCE", value);
+    }
+}
+
+// The registry takes provenance only from a GitHub-hosted runner, so on any
+// other npm publishes without it, unless the workflow sets NPM_CONFIG_PROVENANCE.
+fn provenance(var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    var("NPM_CONFIG_PROVENANCE")
+        .or_else(|| var("npm_config_provenance"))
+        .or_else(|| {
+            var("RUNNER_ENVIRONMENT")
+                .is_some_and(|runner| runner != "github-hosted")
+                .then(|| "false".to_string())
+        })
 }
 
 // Without a token npm goes through trusted publishing.
@@ -663,8 +678,11 @@ mod tests {
     fn npm_sees_what_its_provenance_statement_names() {
         let mut cmd = Command::new("node");
         cmd.env_clear();
-        with_provenance(&mut cmd, |key| {
-            (key != "GITHUB_RUN_ATTEMPT").then(|| format!("{key}-value"))
+        with_provenance(&mut cmd, |key| match key {
+            "RUNNER_ENVIRONMENT" => Some("github-hosted".to_string()),
+            "GITHUB_RUN_ATTEMPT" => None,
+            key if PROVENANCE.contains(&key) => Some(format!("{key}-value")),
+            _ => None,
         });
         let envs: Vec<_> = cmd
             .get_envs()
@@ -676,6 +694,53 @@ mod tests {
                 && v.as_deref() == Some("GITHUB_REPOSITORY-value"))
         );
         assert!(envs.iter().all(|(k, _)| k != "GITHUB_RUN_ATTEMPT"));
+    }
+
+    #[test]
+    fn provenance_is_off_on_a_self_hosted_runner_unless_the_workflow_says() {
+        fn env(pairs: &'static [(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+            move |key| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, v)| v.to_string())
+            }
+        }
+        const SELF_HOSTED: &[(&str, &str)] = &[("RUNNER_ENVIRONMENT", "self-hosted")];
+        assert_eq!(provenance(env(SELF_HOSTED)).as_deref(), Some("false"));
+        assert_eq!(
+            provenance(env(&[("RUNNER_ENVIRONMENT", "github-hosted")])),
+            None
+        );
+        assert_eq!(
+            provenance(env(&[("RUNNER_ENVIRONMENT", "unknown")])).as_deref(),
+            Some("false")
+        );
+        assert_eq!(provenance(env(&[])), None);
+        assert_eq!(
+            provenance(env(&[
+                ("RUNNER_ENVIRONMENT", "self-hosted"),
+                ("NPM_CONFIG_PROVENANCE", "true")
+            ]))
+            .as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            provenance(env(&[
+                ("RUNNER_ENVIRONMENT", "github-hosted"),
+                ("npm_config_provenance", "false")
+            ]))
+            .as_deref(),
+            Some("false")
+        );
+
+        let mut cmd = Command::new("node");
+        cmd.env_clear();
+        with_provenance(&mut cmd, env(SELF_HOSTED));
+        assert!(
+            cmd.get_envs()
+                .any(|(k, v)| k == "NPM_CONFIG_PROVENANCE" && v.is_some_and(|v| v == "false"))
+        );
     }
 
     #[test]

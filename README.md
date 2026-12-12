@@ -189,6 +189,10 @@ Trusted publishing needs npm 11.5.1 or newer, and `repository.url` in `package.j
 naming the repository: npm's provenance checks it, so relcut checks it before the tag. More than one dist-tag through trusted
 publishing needs npm 11.21.0 or 12.2.0; with older versions pass `npm-token`.
 
+npm adds provenance on its own when a public repository publishes through trusted publishing,
+and the registry accepts it only from GitHub-hosted runners. On a self-hosted runner relcut
+publishes without provenance (`RUNNER_ENVIRONMENT` other than `github-hosted`); `NPM_CONFIG_PROVENANCE` in the environment overrides that either way.
+
 With `npm-stage: true` relcut runs `npm stage publish`: the version waits in the package's
 stage queue on npmjs and is installable once a maintainer approves it with 2FA, on npmjs.com
 or with `npm stage approve <id>`. A trusted publisher can then be limited to staging, so

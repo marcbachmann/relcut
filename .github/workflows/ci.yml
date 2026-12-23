@@ -22,8 +22,8 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
-  # relcut releases itself: check on main, then build every target and publish
-  # them with the release. Pushes elsewhere and pull requests stop at check.
+  # relcut releases itself: check on main and v1, then build every target and
+  # publish them with the release. Pushes elsewhere and pull requests stop at check.
   release:
     name: Release
     needs: test
@@ -36,7 +36,7 @@ jobs:
       id-token: write
       checks: write
     env:
-      RELCUT_BRANCHES: main
+      RELCUT_BRANCHES: main v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,6 +65,7 @@ jobs:
         env:
           VERSION: ${{ steps.check.outputs.version }}
       - if: steps.check.outputs.release == 'true'
+        id: publish
         run: target/release/relcut publish
         env:
           RELCUT_GITHUB_TOKEN: ${{ github.token }}
@@ -75,3 +76,17 @@ jobs:
             dist/relcut-x86_64-unknown-linux-musl
             dist/SHA256SUMS
             dist/relcut.cdx.json
+      # Workflows on @v1 follow the releases of main while it is on that major.
+      # Fast-forward only: a v1 that took a backport stays where it is.
+      - if: >-
+          steps.check.outputs.release == 'true' && steps.publish.outputs.release != 'false'
+          && github.ref == 'refs/heads/main'
+        run: |
+          branch=v${VERSION%%.*}
+          auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          git -c "http.extraheader=Authorization: Basic $auth" \
+            push "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA:refs/heads/$branch" ||
+            echo "::warning::$branch does not follow v$VERSION, push it by hand"
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          GITHUB_TOKEN: ${{ github.token }}

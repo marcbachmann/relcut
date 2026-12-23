@@ -47,6 +47,12 @@ if [[ -z $version ]]; then
     [[ -n $sha ]] || fail "$ref is no branch or tag of $repository"
   fi
   version=$(awk -v sha="$sha" '$1 == sha && $2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+(\^\{\})?$/ {sub(/^refs\/tags\/v/, "", $2); sub(/\^\{\}$/, "", $2); print $2}' <<<"$remote" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+  # A major branch like v1 ahead of its release, a backport whose run has not
+  # ended: the newest release of that major.
+  major_ref='^v([0-9]+)$'
+  if [[ -z $version && $ref =~ $major_ref ]]; then
+    version=$(awk -v major="${BASH_REMATCH[1]}" '$2 ~ ("^refs/tags/v" major "\\.[0-9]+\\.[0-9]+$") {sub(/^refs\/tags\/v/, "", $2); print $2}' <<<"$remote" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+  fi
   [[ -n $version ]] || fail "no release tag on $ref of $repository: pin the action to a release, or set version"
 fi
 

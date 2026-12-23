@@ -126,7 +126,7 @@ with a `fix:` releases a patch, a `feat:` a minor version, a `BREAKING CHANGE:` 
 Any other commit (`chore:`, `docs:`, `test:` …) releases nothing.
 
 > Pin the action to a release tag or a commit SHA. The action installs exactly the relcut
-> release it is pinned to.
+> release it is pinned to. `@v1` is a branch that follows the releases of that major.
 
 ## How it works
 
@@ -539,10 +539,11 @@ system and architecture (Linux and macOS, x64 and arm64), downloads it from the 
 release the action is pinned to, checks it against that release's `SHA256SUMS`, and keeps
 it in the runner's tool cache, so a second relcut step in the job does not download again.
 Pinned to a commit SHA, it finds the release tag on that commit; `version: 1.4.2` overrides
-both. Then the node process becomes relcut with `execve`, so nothing stays behind that
-holds the tokens. With `publish: npm` relcut needs node and npm on the `PATH`, as
-`actions/setup-node` puts them, and installs neither; a release to GitHub alone needs
-neither.
+both. On the branch `v1` that is its newest commit's release, and the newest 1.x release
+while a backport there is not released yet. Then the node process becomes relcut with
+`execve`, so nothing stays behind that holds the tokens. With `publish: npm` relcut needs
+node and npm on the `PATH`, as `actions/setup-node` puts them, and installs neither; a
+release to GitHub alone needs neither.
 
 ## Building
 

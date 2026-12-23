@@ -240,6 +240,28 @@ fn says_what_to_do_on_a_ref_without_a_release() {
     );
 }
 
+// A backport pushed to v1 has no release until its run ends. Workflows on @v1
+// go on with the newest release of that major meanwhile, not one of another.
+#[test]
+fn a_major_branch_ahead_of_its_release_installs_the_newest_release_of_its_major() {
+    let f = Fixture::new("major");
+    let work = f.root.join("work");
+    for tag in ["v0.9.0", "v1.2.2", "v2.0.0", "v10.0.0"] {
+        git(&work, &["tag", tag, f.tagged.as_str()]);
+    }
+    git(&work, &["branch", "-f", "v1", f.untagged.as_str()]);
+    git(&work, &["branch", "v3", f.untagged.as_str()]);
+
+    let (out, outputs) = f.install(&[("RELCUT_REF", "v1")]);
+    assert!(out.status.success(), "{}", log(&out));
+    assert!(outputs.contains("version=1.2.3\n"), "{outputs}");
+    assert_eq!(installed(&outputs), "fake relcut\n");
+
+    let (out, _) = f.install(&[("RELCUT_REF", "v3")]);
+    assert!(!out.status.success());
+    assert!(log(&out).contains("no release tag on v3"), "{}", log(&out));
+}
+
 // The runner evaluates an expression anywhere in action.yml, a description
 // too, and refuses the whole action over a context it does not allow there.
 #[test]
